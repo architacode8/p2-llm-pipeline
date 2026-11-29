@@ -1,0 +1,1470 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f8f4">
+  <title>Inside the LLM — How models understand text</title>
+  <style>
+    :root {
+      --green: #7ec22e;
+      --green-dark: #3f6b18;
+      --green-pale: #e7f4d3;
+      --red: #e5484d;
+      --red-pale: #fff0ef;
+      --ink: #161b13;
+      --muted: #4b5244;
+      --line: #d9e2cc;
+      --paper: #fff;
+      --canvas: #f5f8ef;
+      --shadow: 0 18px 48px rgba(31, 40, 23, .09);
+      --radius: 24px;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; scroll-padding-top: 106px; }
+    body {
+      margin: 0;
+      color: var(--ink);
+      background: var(--canvas);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-size: 16px;
+      font-weight: 500;
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+    button, input { font: inherit; }
+    button { color: inherit; }
+    a { color: inherit; text-decoration: none; }
+    .wrap { width: min(1120px, calc(100% - 48px)); margin: 0 auto; }
+    .eyebrow {
+      display: inline-flex; gap: 9px; align-items: center;
+      color: var(--green-dark); font-size: 12px; font-weight: 850;
+      letter-spacing: .12em; text-transform: uppercase;
+    }
+    .eyebrow::before { width: 9px; height: 9px; border-radius: 50%; background: var(--green); box-shadow: 0 0 10px rgba(126, 194, 46, .6); content: ""; }
+    h1, h2, h3, p { margin-top: 0; }
+    h1, h2, h3 { letter-spacing: -.045em; }
+    h1 { max-width: 760px; margin: 18px 0; font-size: clamp(48px, 8.5vw, 94px); line-height: .94; font-weight: 850; }
+    h2 { margin: 10px 0 14px; font-size: clamp(34px, 4.2vw, 50px); line-height: 1.02; font-weight: 820; }
+    h3 { margin-bottom: 8px; font-size: 20px; line-height: 1.2; font-weight: 780; }
+    .subhead { max-width: 590px; color: #363d30; font-size: clamp(17px, 2.1vw, 20px); font-weight: 600; }
+    .muted { color: var(--muted); }
+    .tiny { font-size: 12px; }
+    .topbar {
+      position: sticky; z-index: 20; top: 0; border-bottom: 1px solid rgba(226, 230, 219, .82);
+      background: rgba(247, 248, 244, .88); backdrop-filter: blur(16px);
+    }
+    .topbar-inner { height: 66px; display: flex; align-items: center; justify-content: space-between; gap: 24px; }
+    .brand { display: flex; align-items: center; gap: 10px; white-space: nowrap; font-size: 13px; font-weight: 760; letter-spacing: -.02em; }
+    .brand-mark { display: grid; width: 28px; height: 28px; place-items: center; border-radius: 10px; background: var(--green); color: white; font-size: 16px; }
+    .progress-shell { flex: 1; max-width: 460px; }
+    .progress-caption { display: flex; justify-content: space-between; margin-bottom: 6px; color: var(--muted); font-size: 10px; }
+    .progress-track { height: 4px; overflow: hidden; border-radius: 10px; background: #e5e9df; }
+    .progress-fill { width: 0; height: 100%; border-radius: inherit; background: var(--green); transition: width .4s ease; }
+    .top-index { color: var(--muted); font-size: 11px; white-space: nowrap; }
+
+    .hero { position: relative; overflow: hidden; padding: 78px 0 64px; }
+    .hero-grid { display: grid; grid-template-columns: 1fr 410px; gap: 48px; align-items: center; }
+    .hero h1 .accent { color: var(--green-dark); }
+    .hero-copy { max-width: 580px; color: #363d30; font-size: 18px; font-weight: 600; }
+    .hero-actions { display: flex; gap: 12px; align-items: center; margin-top: 28px; flex-wrap: wrap; }
+    .button {
+      display: inline-flex; justify-content: center; align-items: center; gap: 9px;
+      min-height: 46px; padding: 0 22px; border: 0; border-radius: 999px;
+      background: var(--ink); color: #fff; cursor: pointer; font-size: 14px; font-weight: 800;
+      transition: transform .2s, background .2s, box-shadow .2s;
+    }
+    .button:hover { transform: translateY(-2px); background: #2c3526; box-shadow: 0 10px 22px #1c211928; }
+    .button.secondary { border: 2px solid var(--line); background: white; color: var(--ink); }
+    .button.secondary:hover { background: var(--green-pale); border-color: var(--green); box-shadow: none; }
+    .button.green { background: var(--green-dark); box-shadow: 0 10px 24px rgba(63, 107, 24, .28); }
+    .button.green:hover { background: #315610; }
+    .button.small { min-height: 38px; padding: 0 16px; font-size: 13px; }
+    .hero-art {
+      position: relative; display: grid; width: 380px; height: 380px; place-items: center;
+      margin: auto; border: 2px solid #cbe0ae; border-radius: 50%;
+      background: radial-gradient(circle at 50% 45%, #e2f3c8 0%, #eef7df 58%, #f5f9ed 100%);
+      box-shadow: 0 24px 60px rgba(126, 194, 46, .22);
+    }
+    .hero-art::before, .hero-art::after { position: absolute; border: 2px dashed #b9d792; border-radius: 50%; content: ""; pointer-events: none; }
+    .hero-art::before { inset: 28px; }
+    .hero-art::after { inset: 64px; border-style: solid; border-color: #cde2b0; }
+    .apple-orb {
+      position: relative; z-index: 2; display: grid; width: 186px; height: 186px; place-items: center;
+      border: 0; border-radius: 44% 48% 46% 45%;
+      background: radial-gradient(circle at 35% 30%, #a5df55 0%, var(--green) 58%, var(--green-dark) 100%);
+      color: white; font-size: 62px; cursor: pointer;
+      box-shadow: 0 22px 44px rgba(63, 107, 24, .35), inset 0 -10px 20px rgba(0,0,0,.12);
+      transform: rotate(-6deg);
+      animation: float 4s ease-in-out infinite;
+      transition: transform .18s ease, box-shadow .18s ease;
+    }
+    .apple-orb:hover { transform: scale(1.06) rotate(-2deg); box-shadow: 0 28px 54px rgba(63, 107, 24, .45); }
+    .apple-orb:active { transform: scale(.96); }
+    .apple-orb::before { position: absolute; top: -20px; right: 52px; width: 28px; height: 40px; border-radius: 100% 0 100% 0; background: #4c7c20; content: ""; transform: rotate(14deg); }
+    .apple-hint {
+      position: absolute; bottom: -14px; z-index: 3;
+      padding: 6px 14px; border-radius: 999px; background: var(--green-dark); color: #fff;
+      font-size: 12px; font-weight: 800; letter-spacing: .02em; box-shadow: 0 8px 20px rgba(63,107,24,.3);
+      pointer-events: none;
+    }
+    .orbit-label {
+      position: absolute; z-index: 3; padding: 8px 13px; border: 2px solid #cbe0ae; border-radius: 999px;
+      background: white; color: var(--green-dark); box-shadow: 0 6px 18px #2221;
+      font-size: 12px; font-weight: 800; cursor: pointer; transition: transform .15s, background .15s;
+    }
+    .orbit-label:hover { background: var(--green-pale); transform: scale(1.06); }
+    .orbit-label.one { top: 28px; left: 18px; }
+    .orbit-label.two { right: -6px; top: 160px; }
+    .orbit-label.three { bottom: 38px; left: 26px; }
+    @keyframes float { 50% { transform: translateY(-8px) rotate(-4deg); } }
+    .disclaimer { display: inline-flex; gap: 8px; align-items: flex-start; max-width: 590px; margin-top: 27px; color: #686e61; font-size: 12px; }
+    .disclaimer b { color: var(--red); }
+
+    .journey { padding: 15px 0 110px; }
+    .section { padding: 76px 0; border-top: 1px solid var(--line); scroll-margin-top: 82px; }
+    .section-heading { display: grid; grid-template-columns: 72px 1fr; gap: 18px; align-items: start; margin-bottom: 32px; }
+    .step-number { display: grid; width: 56px; height: 56px; place-items: center; border: 2px solid #b9d792; border-radius: 18px; background: var(--green-pale); color: var(--green-dark); font-size: 17px; font-weight: 850; }
+    .section-heading p { max-width: 650px; margin-bottom: 0; color: #3a4234; font-size: 16px; font-weight: 550; }
+    .card { border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); box-shadow: var(--shadow); }
+    .card-pad { padding: 25px; }
+    .two-col { display: grid; grid-template-columns: 1.1fr .9fr; gap: 18px; }
+    .three-col { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+    .card-title-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 18px; }
+    .card-title-row h3 { margin: 0; }
+    .label { display: block; margin-bottom: 8px; color: #61675b; font-size: 11px; font-weight: 750; letter-spacing: .07em; text-transform: uppercase; }
+    .text-input {
+      width: 100%; min-height: 88px; padding: 14px 15px; resize: vertical;
+      border: 1px solid var(--line); border-radius: 14px; outline: none; background: #fcfcfa;
+      color: var(--ink); font-size: 14px; transition: border-color .2s, box-shadow .2s;
+    }
+    .text-input:focus, input[type="text"]:focus { border-color: var(--green); box-shadow: 0 0 0 3px #8dbf4522; }
+    input[type="range"] { width: 100%; accent-color: var(--green-dark); cursor: pointer; }
+    .range-meta { display: flex; justify-content: space-between; color: var(--muted); font-size: 11px; }
+    .range-value { color: var(--green-dark); font-weight: 750; }
+    .control-row { display: flex; justify-content: space-between; align-items: center; gap: 18px; margin: 17px 0; }
+    .chip-zone { display: flex; min-height: 100px; flex-wrap: wrap; align-content: flex-start; gap: 8px; padding: 15px; border: 1px dashed #dfe5d6; border-radius: 15px; background: #fbfcf9; }
+    .token-chip {
+      display: inline-flex; flex-direction: column; gap: 2px; padding: 8px 11px;
+      border: 1px solid #dfead1; border-radius: 11px; background: var(--green-pale); color: #34521d;
+      font-size: 13px; font-weight: 680; animation: pop .25s ease both;
+    }
+    .token-chip:nth-child(3n + 2) { border-color: #f3d9d7; background: var(--red-pale); color: #9c3437; }
+    .token-chip:nth-child(3n) { border-color: #e4e6f4; background: #f1f1f9; color: #565680; }
+    .token-chip small { color: inherit; opacity: .63; font-size: 9px; font-weight: 650; }
+    .token-chip small + small { opacity: .48; }
+    @keyframes pop { from { opacity: 0; transform: translateY(5px) scale(.96); } }
+    .vocab-list { display: grid; gap: 2px; }
+    .vocab-row { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; padding: 9px 10px; border-bottom: 1px solid #eff0ec; font-size: 12px; }
+    .vocab-row:last-child { border-bottom: 0; }
+    .vocab-term { display: flex; align-items: center; gap: 8px; }
+    .vocab-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
+    .vocab-row:nth-child(even) .vocab-dot { background: var(--red); }
+    .vocab-count { color: var(--muted); font-variant-numeric: tabular-nums; }
+    .mini-note { padding: 12px 14px; border-radius: 13px; background: #f6f7f3; color: var(--muted); font-size: 12px; }
+    .mini-note strong { color: var(--ink); }
+    .aha-card { display: grid; grid-template-columns: 42px 1fr; gap: 12px; align-items: start; margin: 20px 0; padding: 16px 18px; border: 1px solid #dfe9d2; border-radius: 16px; background: #f1f6e9; }
+    .aha-icon { display: grid; width: 36px; height: 36px; place-items: center; border-radius: 12px; background: var(--green); color: white; font-size: 17px; }
+    .aha-card strong { display: block; margin-bottom: 3px; color: #35551f; font-size: 13px; }
+    .aha-card p { margin: 0; color: #606b54; font-size: 12px; }
+    .experiment-picker { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 15px 0; }
+    .experiment-button { display: flex; min-height: 73px; flex-direction: column; justify-content: center; gap: 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 13px; background: white; cursor: pointer; text-align: left; transition: .2s; }
+    .experiment-button:hover { transform: translateY(-2px); border-color: #b7ce98; }
+    .experiment-button.active { border-color: var(--green); background: var(--green-pale); }
+    .experiment-button strong { color: var(--green-dark); font-size: 11px; }
+    .experiment-button span { color: var(--muted); font-size: 10px; }
+    .trace-label { display: flex; justify-content: space-between; gap: 12px; align-items: center; margin: 0 0 9px; color: var(--muted); font-size: 11px; }
+    .trace-label b { color: var(--green-dark); }
+    .embedding-insight { min-height: 43px; margin-top: 12px; color: var(--muted); font-size: 11px; }
+    .map-legend { position: absolute; bottom: 40px; left: 18px; display: flex; gap: 12px; color: var(--muted); font-size: 9px; }
+    .map-legend span { display: inline-flex; gap: 5px; align-items: center; }
+    .map-legend i { width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
+    .map-legend span:last-child i { background: var(--red); }
+    .map-point.context-point { border-color: #f0d7d4; color: #a63a3e; }
+    .map-point.context-point:hover, .map-point.context-point.active { border-color: var(--red); background: var(--red); color: white; }
+
+    .embedding-layout { display: grid; grid-template-columns: .8fr 1.2fr; gap: 18px; }
+    .vector-display { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0; }
+    .vector-value { min-width: 72px; padding: 9px 11px; border-radius: 11px; background: #f2f5ed; color: var(--green-dark); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+    .word-selects { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 15px; }
+    .word-pill { padding: 7px 10px; border: 1px solid var(--line); border-radius: 999px; background: white; cursor: pointer; font-size: 11px; transition: all .2s; }
+    .word-pill:hover, .word-pill.active { border-color: var(--green); background: var(--green-pale); color: var(--green-dark); }
+    .map-card { position: relative; min-height: 355px; overflow: hidden; perspective: 700px; background: radial-gradient(ellipse at 50% 55%, #f8faf5 0, white 70%); user-select: none; }
+    .map-plane { position: absolute; inset: 42px 38px 52px; transform-style: preserve-3d; transform: rotateX(56deg) rotateZ(-8deg); cursor: grab; touch-action: none; transition: transform .18s ease-out; }
+    .map-plane.dragging { cursor: grabbing; transition: none; }
+    .map-plane::before, .map-plane::after { position: absolute; inset: 0; border: 1px solid #e4e9de; border-radius: 50%; content: ""; transform: scaleY(.55); }
+    .map-plane::after { inset: 18% 0; border-color: #edf0e9; transform: scaleY(.55); }
+    .map-axis { position: absolute; background: #e5e9e0; }
+    .map-axis.x { top: 50%; right: 0; left: 0; height: 1px; }
+    .map-axis.y { top: 0; bottom: 0; left: 50%; width: 1px; }
+    .map-point {
+      position: absolute; z-index: 2; display: grid; place-items: center; min-width: 58px; height: 30px;
+      padding: 0 6px; border: 1px solid #dce8cf; border-radius: 999px; background: white; color: #4a682e;
+      box-shadow: 0 7px 18px #26301612; cursor: pointer; font-size: 10px; font-weight: 700;
+      transform: translate(-50%, -50%) rotateZ(8deg) rotateX(-56deg); transition: .25s;
+    }
+    .map-point:hover, .map-point.active { border-color: var(--green); background: var(--green); color: white; transform: translate(-50%, -55%) rotateZ(8deg) rotateX(-56deg); }
+    .map-controls { position: absolute; z-index: 4; top: 13px; right: 14px; display: flex; gap: 5px; }
+    .map-control { display: grid; min-width: 30px; height: 29px; place-items: center; padding: 0 8px; border: 1px solid var(--line); border-radius: 9px; background: #fff; cursor: pointer; font-size: 11px; font-weight: 700; transition: background .2s, border-color .2s; }
+    .map-control:hover { border-color: var(--green); background: var(--green-pale); }
+    .map-caption { position: absolute; right: 18px; bottom: 13px; left: 18px; display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 10px; }
+    .map-caption strong { color: var(--red); }
+    .depth-label { position: absolute; top: 20px; left: 22px; color: #a0a596; font-size: 10px; }
+
+    .attention-card { overflow: hidden; }
+    .attention-top { padding: 25px 25px 15px; }
+    .attention-examples { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; margin-top: 16px; }
+    .attention-example { min-height: 76px; padding: 11px 12px; border: 1px solid var(--line); border-radius: 13px; background: #fcfcfa; cursor: pointer; text-align: left; transition: border-color .2s, background .2s, transform .2s; }
+    .attention-example:hover { transform: translateY(-2px); border-color: #b7ce98; }
+    .attention-example.active { border-color: var(--green); background: var(--green-pale); }
+    .attention-example strong { display: block; margin-bottom: 4px; color: var(--green-dark); font-size: 10px; letter-spacing: .04em; text-transform: uppercase; }
+    .attention-example span { display: block; color: #50564b; font-size: 11px; line-height: 1.4; }
+    .attention-sentence { min-height: 22px; margin: 15px 0 0; color: #5f6658; font-size: 12px; }
+    .attention-sentence strong { color: var(--ink); }
+    .attention-word.reference { border-color: #b4d18c; background: var(--green-pale); color: var(--green-dark); }
+    .attention-word.future { opacity: .42; background: #f5f6f2; }
+    .attention-visual { position: relative; min-height: 205px; margin: 0 14px 8px; overflow: hidden; border-radius: 15px; background: #fbfcf9; }
+    .attention-svg { position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%; pointer-events: none; }
+    .attention-line { stroke: var(--green); stroke-linecap: round; transition: opacity .25s, stroke-width .25s; }
+    .attention-line.low { stroke: #cbd2c2; }
+    .attention-words { position: absolute; z-index: 1; right: 16px; bottom: 18px; left: 16px; display: grid; grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)); gap: 8px; }
+    .attention-word { position: relative; display: grid; min-width: 0; min-height: 38px; place-items: center; padding: 0 7px; border: 1px solid var(--line); border-radius: 11px; background: white; cursor: pointer; font-size: 11px; font-weight: 700; transition: border-color .2s, background .2s, color .2s; }
+    .attention-word:hover { border-color: #bbce9e; }
+    .attention-word.selected { border-color: var(--red); background: var(--red-pale); color: #9e3439; }
+    .attention-controls { display: grid; grid-template-columns: 1fr 1.3fr; gap: 28px; padding: 18px 25px 22px; border-top: 1px solid var(--line); background: #fcfcfa; }
+    .attention-controls p { margin: 0; color: var(--muted); font-size: 12px; }
+    .attention-readout { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 7px; }
+    .weight-pill { padding: 5px 8px; border: 0; border-radius: 8px; background: white; color: #59614f; cursor: pointer; font-size: 10px; }
+    .weight-pill:hover { background: var(--green-pale); }
+    .weight-pill b { color: var(--green-dark); }
+
+    .network-wrap { display: grid; grid-template-columns: 1fr 270px; gap: 14px; }
+    .network-stage { min-height: 300px; padding: 18px; overflow: hidden; }
+    .network-context { display: flex; justify-content: space-between; gap: 10px; align-items: center; margin: 0 5px 6px; color: var(--muted); font-size: 10px; }
+    .network-context strong { color: var(--green-dark); }
+    .layer-label { font-weight: 650; }
+    .network-svg { width: 100%; height: 260px; overflow: visible; }
+    .network-edge { stroke: #dce3d6; stroke-width: 1.2; transition: stroke .25s, opacity .25s; }
+    .network-edge.active { stroke: var(--green); stroke-width: 2.4; stroke-dasharray: 6 6; animation: flow 1s linear infinite; }
+    .network-node { fill: white; stroke: #b6c8a4; stroke-width: 2; transition: fill .2s, r .2s; }
+    .network-node.active { fill: var(--green); stroke: var(--green-dark); }
+    .layer-label { fill: #767d6e; font-size: 11px; font-family: -apple-system, BlinkMacSystemFont, sans-serif; text-anchor: middle; }
+    @keyframes flow { to { stroke-dashoffset: -24; } }
+    .network-side { display: flex; flex-direction: column; justify-content: space-between; }
+    .equation { margin: 16px 0; padding: 14px; border-radius: 13px; background: #f4f6f0; font-family: ui-monospace, monospace; font-size: 12px; }
+    .equation span { color: var(--green-dark); }
+
+    .prediction-layout { display: grid; grid-template-columns: .8fr 1.2fr; gap: 18px; }
+    .temperature-big { margin: 18px 0 3px; color: var(--green-dark); font-size: 40px; font-weight: 720; letter-spacing: -.06em; }
+    .probability-list { display: grid; gap: 15px; }
+    .probability-row { display: grid; grid-template-columns: 72px 1fr 42px; gap: 12px; align-items: center; }
+    .probability-row { width: 100%; padding: 0; border: 0; background: transparent; text-align: left; cursor: pointer; }
+    .probability-row.selected .probability-word { color: var(--green-dark); }
+    .probability-row:focus-visible, .weight-pill:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
+    .probability-word { font-size: 13px; font-weight: 690; }
+    .probability-track { height: 11px; overflow: hidden; border-radius: 99px; background: #eff1eb; }
+    .probability-fill { height: 100%; width: 0; border-radius: inherit; background: var(--green); transition: width .45s cubic-bezier(.2,.8,.2,1); }
+    .probability-row:nth-child(2) .probability-fill { background: #a8c873; }
+    .probability-row:nth-child(3) .probability-fill { background: var(--red); }
+    .probability-row:nth-child(4) .probability-fill { background: #b8b8d7; }
+    .probability-row:nth-child(5) .probability-fill { background: #e5ba79; }
+    .probability-value { color: var(--muted); text-align: right; font-size: 11px; font-variant-numeric: tabular-nums; }
+    .chosen-word { min-height: 24px; margin-top: 19px; color: var(--green-dark); font-size: 13px; font-weight: 700; }
+    .candidate-context { margin: -5px 0 18px; color: var(--muted); font-size: 12px; }
+    .candidate-context strong { color: var(--ink); }
+    .prediction-insight { margin-top: 16px; padding: 11px 13px; border-radius: 12px; background: #f6f7f3; color: #666d5e; font-size: 11px; }
+    .prediction-insight strong { color: var(--ink); }
+
+    .generation-layout { display: grid; grid-template-columns: 1fr 300px; gap: 18px; }
+    .prompt-input { width: 100%; height: 44px; padding: 0 13px; border: 1px solid var(--line); border-radius: 12px; outline: none; background: #fcfcfa; font-size: 13px; }
+    .generated-output { min-height: 150px; margin: 14px 0; padding: 18px; border-radius: 16px; background: #f6f8f2; font-size: 17px; line-height: 1.8; }
+    .generated-prefix { color: #73796c; }
+    .generated-token { display: inline; animation: pop .25s ease both; }
+    .generated-token.latest { color: var(--green-dark); font-weight: 740; text-decoration: underline; text-decoration-color: #b5d18a; text-underline-offset: 4px; }
+    .loop-context { display: flex; justify-content: space-between; gap: 12px; align-items: center; margin: 0 0 12px; padding: 10px 12px; border-radius: 11px; background: #f2f5ed; color: #68705d; font-size: 10px; }
+    .loop-context strong { color: var(--green-dark); }
+    .prediction-snapshot { margin: 12px 0; padding: 13px; border: 1px solid var(--line); border-radius: 13px; background: #fff; }
+    .prediction-snapshot .label { margin-bottom: 5px; }
+    .prediction-snapshot strong { color: var(--green-dark); font-size: 18px; }
+    .snapshot-meter { height: 6px; margin-top: 7px; overflow: hidden; border-radius: 99px; background: #eff1eb; }
+    .snapshot-meter span { display: block; height: 100%; border-radius: inherit; background: var(--green); transition: width .3s; }
+    .generation-controls { display: flex; flex-wrap: wrap; gap: 8px; }
+    .generation-side { display: flex; flex-direction: column; justify-content: space-between; }
+    .token-counter { display: flex; justify-content: space-between; align-items: baseline; margin: 18px 0; padding: 15px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+    .token-counter strong { color: var(--green-dark); font-size: 27px; letter-spacing: -.04em; }
+    .generation-note { padding: 13px; border-radius: 13px; background: var(--red-pale); color: #7a4b49; font-size: 11px; }
+    .token-timeline { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 13px; }
+    .timeline-dot { width: 8px; height: 8px; border-radius: 50%; background: #e5e8e0; transition: background .2s, transform .2s; }
+    .timeline-dot.done { background: var(--green); }
+    .timeline-dot.current { outline: 3px solid #8dbf4533; transform: scale(1.15); }
+
+    .pipeline { padding: 35px; overflow: hidden; background: var(--ink); color: white; }
+    .pipeline .eyebrow { color: #b9d796; }
+    .pipeline h2 { margin: 11px 0 8px; font-size: clamp(30px, 4vw, 42px); }
+    .pipeline p { color: #b9beb4; }
+    .pipeline-flow { display: grid; grid-template-columns: repeat(6, 1fr); gap: 9px; margin-top: 28px; }
+    .pipeline-step {
+      position: relative; display: flex; min-height: 115px; flex-direction: column; justify-content: space-between;
+      padding: 13px; border: 1px solid #ffffff20; border-radius: 15px; background: #ffffff09;
+      transition: transform .2s, background .2s, border-color .2s;
+    }
+    .pipeline-step:hover { transform: translateY(-4px); border-color: #a7cf6b; background: #ffffff13; }
+    .pipeline-step:not(:last-child)::after { position: absolute; top: 45px; right: -12px; z-index: 1; color: #9eb28a; content: "→"; font-size: 15px; }
+    .pipeline-step .icon { color: #afd47d; font-size: 21px; }
+    .pipeline-step strong { font-size: 11px; }
+    .pipeline-step small { color: #aeb5a8; font-size: 9px; }
+    .footer { padding: 30px 0 50px; color: var(--muted); font-size: 11px; }
+
+    .tip-wrap { position: relative; display: inline-flex; }
+    .tip-trigger { display: inline-grid; width: 19px; height: 19px; place-items: center; padding: 0; border: 1px solid #dfe4d8; border-radius: 50%; background: white; color: #69705f; cursor: pointer; font-size: 11px; font-weight: 750; }
+    .tooltip { position: absolute; z-index: 15; top: 27px; left: 50%; width: 215px; padding: 11px 12px; border-radius: 11px; background: var(--ink); color: white; box-shadow: 0 8px 24px #1113; font-size: 11px; line-height: 1.45; opacity: 0; pointer-events: none; transform: translate(-50%, -4px); transition: .18s; }
+    .tooltip.open { opacity: 1; pointer-events: auto; transform: translate(-50%, 0); }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; clip-path: inset(50%); }
+
+    @media (max-width: 780px) {
+      .hero-grid { grid-template-columns: 1fr; gap: 35px; }
+      .hero-art { width: 240px; height: 240px; }
+      .apple-orb { width: 112px; height: 112px; font-size: 42px; }
+      .hero-art::before { inset: 22px; } .hero-art::after { inset: 46px; }
+      .two-col, .embedding-layout, .prediction-layout, .generation-layout, .network-wrap { grid-template-columns: 1fr; }
+      .network-side { gap: 15px; }
+      .pipeline-flow { grid-template-columns: repeat(3, 1fr); }
+      .pipeline-step:nth-child(3)::after { display: none; }
+      .section { padding: 58px 0; }
+      .hero { padding: 65px 0 50px; }
+    }
+    @media (max-width: 520px) {
+      .wrap { width: min(100% - 30px, 1120px); }
+      .brand { font-size: 11px; }
+      .topbar-inner { height: 58px; gap: 10px; }
+      .top-index { display: none; }
+      .progress-caption { font-size: 9px; }
+      .hero h1 { font-size: 48px; }
+      .section-heading { grid-template-columns: 48px 1fr; gap: 12px; }
+      .step-number { width: 42px; height: 42px; border-radius: 14px; }
+      .card-pad { padding: 18px; }
+      .attention-top { padding: 19px 16px 12px; }
+      .attention-examples, .experiment-picker { grid-template-columns: 1fr; gap: 6px; }
+      .attention-example { min-height: 0; padding: 9px 10px; }
+      .attention-visual { min-height: 250px; margin-right: 9px; margin-left: 9px; }
+      .attention-words { right: 10px; bottom: 13px; left: 10px; grid-template-columns: repeat(auto-fit, minmax(58px, 1fr)); gap: 6px; }
+      .attention-word { min-height: 35px; padding: 0 5px; font-size: 10px; }
+      .attention-controls { grid-template-columns: 1fr; gap: 14px; padding: 16px; }
+      .map-plane { inset: 45px 20px 51px; }
+      .map-caption { right: 12px; left: 12px; font-size: 9px; }
+      .map-legend { bottom: 52px; left: 12px; }
+      .aha-card { grid-template-columns: 36px 1fr; padding: 13px; }
+      .probability-row { grid-template-columns: 60px 1fr 36px; gap: 8px; }
+      .pipeline { padding: 24px 18px; }
+      .pipeline-flow { grid-template-columns: repeat(2, 1fr); }
+      .pipeline-step:nth-child(3)::after { display: block; }
+      .pipeline-step:nth-child(even)::after { display: none; }
+      .pipeline-step { min-height: 105px; }
+      .hero-actions { flex-wrap: wrap; }
+      .tooltip { right: 0; left: auto; width: min(215px, calc(100vw - 40px)); transform: translateY(-4px); }
+      .tooltip.open { transform: translateY(0); }
+    }
+    /* Autumn Apple-Orchard Side Panes */
+    #orchardCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 1;
+    }
+    .orchard-side {
+      position: fixed;
+      top: 66px;
+      bottom: 0;
+      width: max(0px, calc((100vw - 1140px) / 2));
+      pointer-events: none;
+      z-index: 1;
+      overflow: hidden;
+    }
+    .orchard-side.left { left: 0; }
+    .orchard-side.right { right: 0; }
+    .orchard-glow {
+      position: absolute;
+      width: 240px;
+      height: 240px;
+      border-radius: 50%;
+      filter: blur(48px);
+      opacity: .36;
+    }
+    .orchard-side.left .orchard-glow {
+      top: 12%; left: -40px;
+      background: radial-gradient(circle, #e5484d, #d97724 60%, transparent 80%);
+    }
+    .orchard-side.right .orchard-glow {
+      bottom: 14%; right: -40px;
+      background: radial-gradient(circle, #d9532f, #e5484d 60%, transparent 80%);
+    }
+    .orchard-bough {
+      position: absolute;
+      width: 170px;
+      opacity: .88;
+      filter: drop-shadow(0 8px 16px rgba(130, 34, 34, .14));
+      animation: swayBough 7s ease-in-out infinite alternate;
+    }
+    .orchard-side.left .orchard-bough { top: 20px; left: -12px; transform-origin: top left; }
+    .orchard-side.right .orchard-bough { top: 90px; right: -12px; transform-origin: top right; animation-delay: -3.5s; }
+    @keyframes swayBough {
+      from { transform: rotate(-2deg); }
+      to   { transform: rotate(2.5deg); }
+    }
+    .orchard-vine-bottom {
+      position: absolute;
+      bottom: 18px;
+      width: 140px;
+      opacity: .75;
+    }
+    .orchard-side.left .orchard-vine-bottom { left: 10px; }
+    .orchard-side.right .orchard-vine-bottom { right: 10px; }
+    main, .topbar { position: relative; z-index: 2; }
+    @media (max-width: 1240px) {
+      .orchard-side { display: none; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="orchardCanvas" aria-hidden="true"></canvas>
+  <aside class="orchard-side left" aria-hidden="true">
+    <div class="orchard-glow"></div>
+    <svg class="orchard-bough" viewBox="0 0 180 220" fill="none">
+      <path d="M-10 18 C45 36, 92 32, 146 68" stroke="#6b4423" stroke-width="5" stroke-linecap="round"/>
+      <path d="M55 34 C72 58, 70 76, 62 92" stroke="#6b4423" stroke-width="3" stroke-linecap="round"/>
+      <path d="M108 46 C118 70, 126 84, 120 100" stroke="#6b4423" stroke-width="2.5" stroke-linecap="round"/>
+      <!-- Autumn leaves -->
+      <path d="M32 24 C20 8, 42 0, 48 16 C38 22, 36 24, 32 24Z" fill="#d96b27"/>
+      <path d="M84 36 C96 16, 114 22, 102 38 C94 42, 88 40, 84 36Z" fill="#c93b3b"/>
+      <path d="M140 64 C156 54, 168 68, 150 78 C144 76, 140 70, 140 64Z" fill="#e59a28"/>
+      <!-- Red apples -->
+      <circle cx="62" cy="108" r="18" fill="#e5484d"/>
+      <circle cx="56" cy="102" r="5" fill="#ff8f8f" opacity=".55"/>
+      <path d="M62 90 C68 82, 78 82, 74 91 C69 93, 64 92, 62 90Z" fill="#5e9424"/>
+      <circle cx="120" cy="114" r="15" fill="#c73238"/>
+      <circle cx="115" cy="109" r="4" fill="#ff8f8f" opacity=".5"/>
+      <path d="M120 99 C125 92, 134 93, 130 101 C126 102, 122 101, 120 99Z" fill="#7ec22e"/>
+    </svg>
+    <svg class="orchard-vine-bottom" viewBox="0 0 140 90" fill="none">
+      <ellipse cx="42" cy="54" rx="16" ry="12" transform="rotate(-18 42 54)" fill="#c93b3b" opacity=".82"/>
+      <ellipse cx="78" cy="64" rx="14" ry="10" transform="rotate(14 78 64)" fill="#d96b27" opacity=".82"/>
+      <circle cx="106" cy="58" r="11" fill="#e5484d" opacity=".9"/>
+      <path d="M106 47 C110 41, 117 42, 114 48Z" fill="#4e7726"/>
+    </svg>
+  </aside>
+
+  <aside class="orchard-side right" aria-hidden="true">
+    <div class="orchard-glow"></div>
+    <svg class="orchard-bough" viewBox="0 0 180 220" fill="none">
+      <path d="M190 22 C135 40, 88 36, 34 72" stroke="#6b4423" stroke-width="5" stroke-linecap="round"/>
+      <path d="M125 38 C108 62, 110 80, 118 96" stroke="#6b4423" stroke-width="3" stroke-linecap="round"/>
+      <path d="M72 50 C62 74, 54 88, 60 104" stroke="#6b4423" stroke-width="2.5" stroke-linecap="round"/>
+      <!-- Autumn leaves -->
+      <path d="M148 28 C160 12, 138 4, 132 20 C142 26, 144 28, 148 28Z" fill="#e5484d"/>
+      <path d="M96 40 C84 20, 66 26, 78 42 C86 46, 92 44, 96 40Z" fill="#e08b26"/>
+      <path d="M40 68 C24 58, 12 72, 30 82 C36 80, 40 74, 40 68Z" fill="#b83237"/>
+      <!-- Red & cider apples -->
+      <circle cx="118" cy="112" r="18" fill="#d6383e"/>
+      <circle cx="112" cy="106" r="5" fill="#ff9696" opacity=".55"/>
+      <path d="M118 94 C112 86, 102 86, 106 95 C111 97, 116 96, 118 94Z" fill="#7ec22e"/>
+      <circle cx="60" cy="118" r="14" fill="#e5484d"/>
+      <circle cx="56" cy="113" r="4" fill="#ff9696" opacity=".5"/>
+      <path d="M60 104 C55 97, 46 98, 50 106 C54 107, 58 106, 60 104Z" fill="#4e7726"/>
+    </svg>
+    <svg class="orchard-vine-bottom" viewBox="0 0 140 90" fill="none">
+      <circle cx="34" cy="58" r="12" fill="#d6383e" opacity=".9"/>
+      <path d="M34 46 C38 40, 45 41, 42 47Z" fill="#7ec22e"/>
+      <ellipse cx="68" cy="64" rx="15" ry="10" transform="rotate(-14 68 64)" fill="#d96b27" opacity=".82"/>
+      <ellipse cx="102" cy="54" rx="14" ry="11" transform="rotate(20 102 54)" fill="#c93b3b" opacity=".82"/>
+    </svg>
+  </aside>
+
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="brand" href="#top" aria-label="Inside the LLM home"><span class="brand-mark">✳</span> INSIDE THE LLM</a>
+      <div class="progress-shell" aria-label="Learning journey progress">
+        <div class="progress-caption"><span id="progressLabel">Start exploring</span><span id="progressPercent">0%</span></div>
+        <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+      </div>
+      <div class="top-index">A guided tour · 6 steps</div>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="wrap hero-grid">
+        <div>
+          <span class="eyebrow">A friendly guide to language models</span>
+          <h1>INSIDE THE<br><span class="accent">LLM</span></h1>
+          <p class="subhead">Follow one sentence through the machine. See how tiny text pieces turn into context, scores, and a response—one prediction at a time.</p>
+          <div class="hero-actions">
+            <a class="button green" href="#tokenizer">Jump into the Playground <span aria-hidden="true">→</span></a>
+            <a class="button secondary" href="#pipeline">See the big picture</a>
+          </div>
+          <div class="disclaimer"><b>✳</b><span>Everything here is an educational illustration. It runs in your browser and does not connect to or reproduce a real LLM.</span></div>
+        </div>
+        <div class="hero-art">
+          <button class="orbit-label one" type="button" onclick="document.getElementById('tokenizer').scrollIntoView()">01 · tokens</button>
+          <button class="orbit-label two" type="button" onclick="document.getElementById('attention').scrollIntoView()">03 · context</button>
+          <button class="orbit-label three" type="button" onclick="document.getElementById('prediction').scrollIntoView()">05 · prediction</button>
+          <button class="apple-orb" id="heroAppleBtn" type="button" aria-label="Click the apple to launch a prompt in the playground">🍏</button>
+          <span class="apple-hint" id="appleHint">Click the apple to play!</span>
+        </div>
+      </div>
+    </section>
+
+    <div class="wrap journey">
+      <section class="section" id="tokenizer" data-step="01">
+        <div class="section-heading">
+          <div class="step-number">01</div>
+          <div><span class="eyebrow">First, break it up</span><h2>Words become<br>small pieces.</h2><p>A tokenizer chops text into familiar chunks called tokens. A token might be a whole word, part of a word, or punctuation. Each piece gets an ID from the model's vocabulary.</p></div>
+        </div>
+        <div class="two-col">
+          <div class="card card-pad">
+            <div class="card-title-row"><h3>Try a tokenizer</h3><span class="tip-wrap"><button class="tip-trigger" aria-expanded="false" aria-label="About tokenization">?</button><span class="tooltip" role="tooltip">Real tokenizers use learned vocabularies and specific rules. This tiny demo uses simple word and punctuation splitting.</span></span></div>
+            <label class="label" for="tokenInput">Your text</label>
+            <p class="tiny muted" style="margin-bottom:8px">Choose a context to follow through the whole model. Edit the box to explore tokenization on your own text.</p>
+            <div class="experiment-picker" id="experimentPicker" aria-label="Choose a prompt experiment"></div>
+            <div class="trace-label"><span>LIVE INPUT</span><b id="activeExperimentLabel">The trophy</b></div>
+            <textarea class="text-input" id="tokenInput" aria-label="Text to tokenize">The trophy didn't fit in the suitcase because it was too</textarea>
+            <div class="control-row">
+              <div style="display:flex;gap:7px;flex-wrap:wrap">
+                <button class="button small green" id="tokenizeButton">Split into tokens <span aria-hidden="true">→</span></button>
+                <button class="button small secondary" id="resetTokenizerButton">Reset</button>
+              </div>
+              <span class="tiny muted" id="tokenCount">0 tokens</span>
+            </div>
+            <div class="chip-zone" id="tokenOutput" aria-live="polite"></div>
+            <div class="control-row">
+              <label class="label" for="vocabSlider" style="margin:0">Demo vocabulary size</label>
+              <span class="range-value" id="vocabValue">8k</span>
+            </div>
+            <input id="vocabSlider" type="range" min="2" max="32" value="8" aria-label="Vocabulary size in thousands">
+            <div class="range-meta"><span>2k · more splitting</span><span>32k · larger chunks</span></div>
+            <p class="tiny muted" style="margin:12px 0 0">Smaller vocabularies tend to reuse shorter subword pieces.</p>
+          </div>
+          <div class="card card-pad">
+            <div class="card-title-row"><h3>Vocabulary snapshot</h3><span class="tiny muted">illustrative frequency</span></div>
+            <p class="tiny muted">A model's vocabulary is a lookup table. Common pieces usually appear often; unusual words may be assembled from smaller pieces.</p>
+            <div class="vocab-list" id="vocabTable" aria-live="polite"></div>
+            <div class="mini-note" style="margin-top:16px"><strong>Token ID</strong> is just an index—not a word's meaning. The IDs shown here are stable demo labels.</div>
+          </div>
+        </div>
+        <div class="aha-card"><span class="aha-icon">✳</span><div><strong>Keep this in mind</strong><p>A token is a piece of text, not an idea. The model starts with IDs and learned number patterns; useful meaning emerges as those patterns interact with context.</p></div></div>
+      </section>
+
+      <section class="section" id="embeddings" data-step="02">
+        <div class="section-heading">
+          <div class="step-number">02</div>
+          <div><span class="eyebrow">Give pieces coordinates</span><h2>Tokens become<br>vectors.</h2><p>Each token ID looks up a list of numbers called an embedding. Order matters too: a model needs to know whether “dog bites person” differs from “person bites dog.”</p></div>
+        </div>
+        <div class="embedding-layout">
+          <div class="card card-pad">
+            <div class="card-title-row"><h3>A token's number fingerprint</h3><span class="tip-wrap"><button class="tip-trigger" aria-expanded="false" aria-label="About embeddings">?</button><span class="tooltip" role="tooltip">Real embeddings have hundreds or thousands of dimensions. These three numbers are invented to make the idea easier to see.</span></span></div>
+            <p class="tiny muted">Selected token: <strong id="selectedEmbeddingWord" style="color:var(--ink)">trophy</strong></p>
+            <div class="vector-display" id="vectorValues"></div>
+            <div class="mini-note" id="embeddingMeaning">Related words may land near each other in this invented space. This is not a map of exact meanings.</div>
+            <div class="embedding-insight" id="embeddingInsight"></div>
+            <div class="word-selects" id="embeddingWordButtons" aria-label="Choose a word to inspect"></div>
+            <button class="button small secondary" id="resetEmbeddingButton" style="margin-top:12px">Reset selection</button>
+          </div>
+          <div class="card map-card" id="embeddingMapCard" role="group" aria-label="Interactive three-dimensional word embedding illustration" tabindex="0">
+            <span class="depth-label">depth ↗</span>
+            <div class="map-controls" aria-label="Embedding map controls">
+              <button class="map-control" id="mapZoomOut" aria-label="Zoom out">−</button>
+              <button class="map-control" id="mapZoomIn" aria-label="Zoom in">+</button>
+              <button class="map-control" id="mapResetButton">Reset view</button>
+            </div>
+            <div class="map-plane" id="embeddingMap">
+              <span class="map-axis x"></span><span class="map-axis y"></span>
+            </div>
+            <div class="map-legend"><span><i></i>people / things</span><span><i></i>qualities / context</span></div>
+            <div class="map-caption"><span><strong>Simplified illustration</strong> · 3D-like projection</span><span>Drag to rotate · click a word to inspect</span></div>
+          </div>
+        </div>
+        <div class="aha-card"><span class="aha-icon">↗</span><div><strong>A vector is a starting point, not the finished thought</strong><p>At first, the word “it” has a token embedding. After layers use surrounding words, its internal representation can carry more context than the original token alone.</p></div></div>
+      </section>
+
+      <section class="section" id="attention" data-step="03">
+        <div class="section-heading">
+          <div class="step-number">03</div>
+          <div><span class="eyebrow">Use the surrounding context</span><h2>Attention connects<br>the dots.</h2><p>Attention lets a token pull useful clues from earlier words. Compare what “it” points toward, then select any token to inspect its pattern. In this next-word view, attention cannot look ahead.</p></div>
+        </div>
+        <div class="card attention-card">
+          <div class="attention-top">
+            <div class="card-title-row"><h3 id="attentionTitle">What clues shape “big”?</h3><div style="display:flex;align-items:center;gap:10px"><button class="button small secondary" id="resetAttentionButton">Reset</button><span class="tip-wrap"><button class="tip-trigger" aria-expanded="false" aria-label="About attention">?</button><span class="tooltip" role="tooltip">Real models calculate many attention patterns across many heads and layers. These contrast examples are hand-designed illustrations, not a model's actual attention values.</span></span></div></div>
+            <p class="tiny muted">Switch the context. The queried word stays highlighted; the strongest link changes. Faded words are in the future.</p>
+            <div class="attention-examples" id="attentionExamples" aria-label="Contrasting context examples"></div>
+            <p class="attention-sentence" id="attentionSentence" aria-live="polite"></p>
+          </div>
+          <div class="attention-visual" id="attentionVisual">
+            <svg class="attention-svg" id="attentionSvg" aria-hidden="true"></svg>
+            <div class="attention-words" id="attentionWords"></div>
+          </div>
+          <div class="attention-controls">
+            <div><label class="label" for="attentionSlider">Attention sharpness <span class="range-value" id="attentionValue">1.0×</span></label><input id="attentionSlider" type="range" min="5" max="25" value="10" aria-label="Adjust attention sharpness"><div class="range-meta"><span>spread out</span><span>more focused</span></div></div>
+            <div><p>Relative focus from <strong id="attentionSource">it</strong> <span class="tiny muted">· causal mask</span></p><div class="attention-readout" id="attentionReadout"></div></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="network" data-step="04">
+        <div class="section-heading">
+          <div class="step-number">04</div>
+          <div><span class="eyebrow">Transform information</span><h2>A network of<br>learned patterns.</h2><p>Vectors pass through layers of a neural network. Neurons combine inputs, apply learned weights, then transform the result. Repeating this builds richer representations.</p></div>
+        </div>
+        <div class="aha-card"><span class="aha-icon">⌘</span><div><strong>Attention is not the whole model</strong><p>It mixes information across tokens. Feed-forward layers then transform each token's updated representation. A Transformer stacks these operations many times.</p></div></div>
+        <div class="network-wrap">
+          <div class="card network-stage">
+            <div class="card-title-row"><h3>One forward pass, simplified</h3><div style="display:flex;gap:7px"><button class="button small green" id="runNetwork">Run the signal <span aria-hidden="true">↗</span></button><button class="button small secondary" id="resetNetwork">Reset</button></div></div>
+            <div class="network-context"><span>Processing the current prompt</span><strong id="networkTokenCount">12 tokens in → next-token scores out</strong></div>
+            <svg class="network-svg" id="networkSvg" viewBox="0 0 700 260" role="img" aria-label="Animated neural network with four layers of neurons"></svg>
+          </div>
+          <div class="network-side">
+            <div class="card card-pad">
+              <span class="eyebrow">A neuron, roughly</span>
+              <div class="equation"><span>output</span> = activation<br>(weights × inputs + bias)</div>
+              <p class="tiny muted">Weights control how strongly signals count. The activation function lets the network represent more than straight-line relationships.</p>
+            </div>
+            <div class="mini-note"><strong>Training vs. using:</strong> training adjusts weights using examples. When generating, the learned weights are used to process new text.</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="prediction" data-step="05">
+        <div class="section-heading">
+          <div class="step-number">05</div>
+          <div><span class="eyebrow">Choose what comes next</span><h2>Many possible next<br>tokens, one choice.</h2><p>After processing the context, the model scores candidate next tokens. Scores become probabilities; temperature changes how sharply the odds favor a front-runner.</p></div>
+        </div>
+        <div class="prediction-layout">
+          <div class="card card-pad">
+            <div class="card-title-row"><h3>Adjust the temperature</h3><div style="display:flex;align-items:center;gap:10px"><button class="button small secondary" id="resetTemperatureButton">Reset</button><span class="tip-wrap"><button class="tip-trigger" aria-expanded="false" aria-label="About temperature">?</button><span class="tooltip" role="tooltip">Temperature rescales scores before sampling. This demo uses a fixed set of fictional scores; real model outputs depend on the prompt and model.</span></span></div></div>
+            <label class="label" for="temperatureSlider">Temperature</label>
+            <input id="temperatureSlider" type="range" min="1" max="20" value="7" aria-label="Adjust generation temperature">
+            <div class="range-meta"><span>0.1 · predictable</span><span>2.0 · varied</span></div>
+            <div class="temperature-big" id="temperatureValue">0.7</div>
+            <p class="tiny muted" id="temperatureHint">A little variety, with a clear favorite.</p>
+            <div class="mini-note"><strong>Try it:</strong> drag the slider. The bars and the demo's selected token update together.</div>
+          </div>
+          <div class="card card-pad">
+            <div class="card-title-row"><h3>Next-token candidates</h3><span class="tiny muted">toy scores · not model output</span></div>
+            <p class="candidate-context">Given: <strong id="candidatePrompt">The trophy … it was too</strong></p>
+            <div class="probability-list" id="probabilityList"></div>
+            <div class="chosen-word" id="chosenWord" aria-live="polite"></div>
+            <div class="prediction-insight"><strong>Scores aren't certainties.</strong> The top option can change with context, and sampling can still choose a less likely token.</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="generation" data-step="06">
+        <div class="section-heading">
+          <div class="step-number">06</div>
+          <div><span class="eyebrow">Keep predicting</span><h2>Build a response,<br>one token at a time.</h2><p>Generation is a loop: score the next token, append one, then run the expanded context again. The first token below follows the probability demo; the rest is a short scripted teaching continuation.</p></div>
+        </div>
+        <div class="generation-layout">
+          <div class="card card-pad">
+            <div class="card-title-row"><h3>Watch the loop</h3><span class="tiny muted">same prompt · local simulation</span></div>
+            <div class="loop-context"><span>Prompt carried forward from step 1</span><strong id="loopStage">Ready to predict</strong></div>
+            <div class="generated-output" id="generatedOutput" aria-live="polite">Choose a context above, then add a token…</div>
+            <div class="generation-controls">
+              <button class="button small green" id="nextTokenButton">Add next token <span aria-hidden="true">→</span></button>
+              <button class="button small secondary" id="playGenerationButton">Play all</button>
+              <button class="button small secondary" id="resetGenerationButton">Reset</button>
+            </div>
+            <div class="token-timeline" id="tokenTimeline" aria-label="Generation progress"></div>
+          </div>
+          <div class="card card-pad generation-side">
+            <div><span class="eyebrow">The repeating loop</span><h3 style="margin-top:14px">Predict → append → repeat</h3><p class="tiny muted">The next prediction can use all the text generated so far as context. Real systems also have limits, stopping rules, and many implementation details not shown here.</p></div>
+            <div class="prediction-snapshot"><span class="label">The next token came from</span><strong id="generationPrediction">big</strong><div class="snapshot-meter"><span id="generationConfidence" style="width:0%"></span></div><p class="tiny muted" id="generationProbabilityText" style="margin:7px 0 0">Waiting for the prediction demo.</p></div>
+            <div class="token-counter"><span class="tiny muted">Tokens added</span><strong id="generatedCount">0 / 10</strong></div>
+            <div class="generation-note">The probability bars and first selected token are connected. Later words are scripted so you can focus on the loop. No API or real model runs here.</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="pipeline" data-step="07">
+        <div class="card pipeline">
+          <span class="eyebrow">The whole journey</span>
+          <h2>Text in. Tokens out.</h2>
+          <p>A simplified map of the path from your text to a generated continuation.</p>
+          <div class="pipeline-flow">
+            <a class="pipeline-step" href="#tokenizer"><span class="icon">Aa</span><strong>Tokenize</strong><small>text → token IDs</small></a>
+            <a class="pipeline-step" href="#embeddings"><span class="icon">⠿</span><strong>Embed</strong><small>IDs → vectors</small></a>
+            <a class="pipeline-step" href="#attention"><span class="icon">⌘</span><strong>Attend</strong><small>mix context</small></a>
+            <a class="pipeline-step" href="#network"><span class="icon">◉</span><strong>Transform</strong><small>neural layers</small></a>
+            <a class="pipeline-step" href="#prediction"><span class="icon">▥</span><strong>Predict</strong><small>score next token</small></a>
+            <a class="pipeline-step" href="#generation"><span class="icon">↗</span><strong>Generate</strong><small>repeat the loop</small></a>
+          </div>
+        </div>
+      </section>
+      <footer class="footer">A small, interactive learning experience. The diagrams and values are simplified teaching examples, not a peek inside any particular model.</footer>
+    </div>
+  </main>
+
+  <script>
+    // This page uses small local demonstrations rather than a real language model.
+    const demoCases = [
+      {
+        id: "trophy",
+        label: "Trophy → big",
+        shortLabel: "Trophy is too big",
+        prompt: "The trophy didn't fit in the suitcase because it was too",
+        sentence: "The trophy didn't fit in the suitcase because it was too big.",
+        tokens: ["The", "trophy", "didn't", "fit", "in", "the", "suitcase", "because", "it", "was", "too", "big."],
+        queryIndex: 10,
+        referenceIndex: 1,
+        reference: "trophy",
+        attentionWeights: [.025, .57, .025, .035, .02, .02, .08, .025, .03, .02, .12, 0],
+        candidates: [
+          { word: "big", score: 2.7 }, { word: "heavy", score: 2.3 },
+          { word: "small", score: 1.6 }, { word: "shiny", score: .9 }
+        ],
+        embedding: "trophy"
+      },
+      {
+        id: "suitcase",
+        label: "Suitcase → small",
+        shortLabel: "Suitcase is too small",
+        prompt: "The trophy didn't fit in the suitcase because the suitcase was too",
+        sentence: "The trophy didn't fit in the suitcase because the suitcase was too small.",
+        tokens: ["The", "trophy", "didn't", "fit", "in", "the", "suitcase", "because", "the", "suitcase", "was", "too", "small."],
+        queryIndex: 11,
+        referenceIndex: 6,
+        reference: "suitcase",
+        attentionWeights: [.02, .07, .025, .035, .02, .025, .48, .025, .02, .025, .02, .255, 0],
+        candidates: [
+          { word: "small", score: 2.7 }, { word: "full", score: 2.2 },
+          { word: "large", score: 1.3 }, { word: "blue", score: .7 }
+        ],
+        embedding: "suitcase"
+      },
+      {
+        id: "glass",
+        label: "Glass → fragile",
+        shortLabel: "Glass is too fragile",
+        prompt: "Maya dropped the glass because it was too",
+        sentence: "Maya dropped the glass because it was too fragile.",
+        tokens: ["Maya", "dropped", "the", "glass", "because", "it", "was", "too", "fragile."],
+        queryIndex: 7,
+        referenceIndex: 3,
+        reference: "glass",
+        attentionWeights: [.025, .035, .025, .57, .035, .03, .025, .255, 0],
+        candidates: [
+          { word: "fragile", score: 2.7 }, { word: "slippery", score: 2.2 },
+          { word: "heavy", score: 1.5 }, { word: "clear", score: .8 }
+        ],
+        embedding: "glass"
+      }
+    ];
+    let activeCaseIndex = 0;
+    let selectedNextToken = "";
+    let selectedNextProbability = 0;
+    let generationTokens = [];
+    let generationIndex = 0;
+    let generationTimer = null;
+
+    function getActiveCase() {
+      return demoCases[activeCaseIndex];
+    }
+
+    const tokenInput = document.getElementById("tokenInput");
+    const tokenOutput = document.getElementById("tokenOutput");
+    const vocabSlider = document.getElementById("vocabSlider");
+    const vocabValue = document.getElementById("vocabValue");
+    const experimentPicker = document.getElementById("experimentPicker");
+    const vocabularyExamples = [
+      ["the", "18,420"], ["ing", "7,980"], [" a", "6,210"],
+      ["model", "2,870"], ["un", "1,960"], ["✨", "34"]
+    ];
+
+    // Split on spaces and punctuation; at a small demo vocabulary, break long words in two.
+    function getDemoTokens(text) {
+      const basicPieces = text.match(/[A-Za-z0-9]+|[^A-Za-z0-9\s]/g) || [];
+      const vocabularySize = Number(vocabSlider.value);
+      const splitThreshold = 4 + Math.round(vocabularySize / 4);
+      return basicPieces.flatMap((piece) => {
+        if (/^[A-Za-z]{8,}$/.test(piece) && vocabularySize <= 16) {
+          const splitPoint = Math.min(splitThreshold, Math.ceil(piece.length / 2));
+          return [piece.slice(0, splitPoint), piece.slice(splitPoint)];
+        }
+        return [piece];
+      });
+    }
+
+    function getStableTokenId(token) {
+      let hash = 0;
+      for (let index = 0; index < token.length; index += 1) {
+        hash = (hash * 31 + token.charCodeAt(index)) % 50000;
+      }
+      return 1000 + hash;
+    }
+
+    function renderTokens() {
+      const tokens = getDemoTokens(tokenInput.value);
+      tokenOutput.replaceChildren();
+      tokens.forEach((token, position) => {
+        const chip = document.createElement("span");
+        chip.className = "token-chip";
+        const piece = document.createElement("span");
+        piece.textContent = token;
+        const id = document.createElement("small");
+        id.textContent = `ID ${getStableTokenId(token)}`;
+        const tokenPosition = document.createElement("small");
+        tokenPosition.textContent = `position ${position}`;
+        chip.append(piece, id, tokenPosition);
+        tokenOutput.append(chip);
+      });
+      document.getElementById("tokenCount").textContent = `${tokens.length} token${tokens.length === 1 ? "" : "s"}`;
+      document.getElementById("networkTokenCount").textContent = `${tokens.length} tokens in → next-token scores out`;
+    }
+
+    function renderExperimentPicker() {
+      experimentPicker.replaceChildren();
+      demoCases.forEach((demoCase, index) => {
+      const button = document.createElement("button");
+        button.className = `experiment-button${index === activeCaseIndex ? " active" : ""}`;
+        button.setAttribute("aria-pressed", String(index === activeCaseIndex));
+        const name = document.createElement("strong");
+        name.textContent = demoCase.label;
+        const result = document.createElement("span");
+        result.textContent = `Next token: “${demoCase.candidates[0].word}”`;
+        button.append(name, result);
+        button.addEventListener("click", () => selectDemoCase(index));
+        experimentPicker.append(button);
+      });
+    }
+
+    // Interactive hero apple: cycles through demo prompts and jumps into the playground
+    const heroAppleBtn = document.getElementById("heroAppleBtn");
+    const appleHint = document.getElementById("appleHint");
+    if (heroAppleBtn) {
+      let appleClicks = 0;
+      const applePrompts = [
+        "Fresh green apples grow on",
+        "The trophy didn't fit in the suitcase because it was too",
+        "Maya dropped the glass because it was too"
+      ];
+      heroAppleBtn.addEventListener("click", () => {
+        appleClicks += 1;
+        const nextPrompt = applePrompts[appleClicks % applePrompts.length];
+        tokenInput.value = nextPrompt;
+        renderTokens();
+        if (appleHint) appleHint.textContent = `Loaded: “${nextPrompt.slice(0, 24)}…”`;
+        document.getElementById("tokenizer").scrollIntoView({ behavior: "smooth" });
+      });
+    }
+
+    function selectDemoCase(index) {
+      activeCaseIndex = index;
+      tokenInput.value = getActiveCase().prompt;
+      document.getElementById("activeExperimentLabel").textContent = getActiveCase().shortLabel;
+      renderExperimentPicker();
+      renderTokens();
+      activeEmbedding = getActiveCase().embedding;
+      renderEmbedding();
+      activeAttentionExample = index;
+      selectedAttentionIndex = getActiveCase().queryIndex;
+      renderAttentionExamples();
+      renderAttention();
+      renderProbabilities();
+    }
+
+    function renderVocabulary() {
+      const size = Number(vocabSlider.value);
+      vocabValue.textContent = `${size}k`;
+      const rows = vocabularyExamples.map(([word, count]) => {
+        const adjustedCount = Math.max(12, Math.round(Number(count.replace(",", "")) * (8 / size)));
+        return [word, adjustedCount.toLocaleString()];
+      });
+      const table = document.getElementById("vocabTable");
+      table.replaceChildren();
+      rows.forEach(([word, count]) => {
+        const row = document.createElement("div");
+        row.className = "vocab-row";
+        row.innerHTML = `<span class="vocab-term"><i class="vocab-dot"></i>${word}</span><span class="vocab-count">${count} uses</span>`;
+        table.append(row);
+      });
+    }
+
+    document.getElementById("tokenizeButton").addEventListener("click", renderTokens);
+    document.getElementById("resetTokenizerButton").addEventListener("click", () => {
+      selectDemoCase(0);
+      vocabSlider.value = "8";
+      renderVocabulary();
+      renderTokens();
+    });
+    tokenInput.addEventListener("input", () => {
+      document.getElementById("activeExperimentLabel").textContent = "Custom text · guided context unchanged";
+      renderTokens();
+    });
+    vocabSlider.addEventListener("input", () => {
+      renderVocabulary();
+      renderTokens();
+    });
+    renderExperimentPicker();
+    renderVocabulary();
+    renderTokens();
+
+    const embeddingWords = [
+      { word: "trophy", x: 10, y: 19, z: 2, vector: [0.78, 0.12, 0.64], kind: "thing" },
+      { word: "award", x: 31, y: 28, z: 3, vector: [0.72, 0.18, 0.61], kind: "thing" },
+      { word: "suitcase", x: 59, y: 65, z: 2, vector: [-0.38, 0.76, 0.14], kind: "thing" },
+      { word: "luggage", x: 81, y: 78, z: 3, vector: [-0.30, 0.71, 0.19], kind: "thing" },
+      { word: "glass", x: 10, y: 72, z: 4, vector: [0.11, 0.65, -0.45], kind: "thing" },
+      { word: "cup", x: 32, y: 82, z: 2, vector: [0.16, 0.59, -0.38], kind: "thing" },
+      { word: "fragile", x: 53, y: 18, z: 1, vector: [0.42, -0.53, 0.68], kind: "context" },
+      { word: "small", x: 75, y: 33, z: 2, vector: [-0.08, -0.70, 0.57], kind: "context" },
+      { word: "heavy", x: 91, y: 49, z: 4, vector: [-0.41, 0.25, 0.71], kind: "context" }
+    ];
+    let activeEmbedding = "trophy";
+    let mapRotationX = 56;
+    let mapRotationZ = -8;
+    let mapZoom = 1;
+    let mapDragStart = null;
+    const mapPlane = document.getElementById("embeddingMap");
+    const mapCard = document.getElementById("embeddingMapCard");
+
+    function updateEmbeddingMapView() {
+      mapPlane.style.transform = `rotateX(${mapRotationX}deg) rotateZ(${mapRotationZ}deg) scale(${mapZoom})`;
+    }
+
+    function renderEmbedding() {
+      const map = mapPlane;
+      map.querySelectorAll(".map-point").forEach((point) => point.remove());
+      const controls = document.getElementById("embeddingWordButtons");
+      controls.replaceChildren();
+      embeddingWords.forEach((item) => {
+        const point = document.createElement("button");
+        point.className = `map-point${item.kind === "context" ? " context-point" : ""}${item.word === activeEmbedding ? " active" : ""}`;
+        point.textContent = item.word;
+        point.style.left = `${item.x}%`;
+        point.style.top = `${item.y - item.z * 3}%`;
+        point.setAttribute("aria-label", `Select ${item.word} on the embedding map`);
+        point.addEventListener("click", () => selectEmbedding(item.word));
+        map.append(point);
+
+        const pill = document.createElement("button");
+        pill.className = `word-pill${item.word === activeEmbedding ? " active" : ""}`;
+        pill.textContent = item.word;
+        pill.addEventListener("click", () => selectEmbedding(item.word));
+        controls.append(pill);
+      });
+      const selected = embeddingWords.find((item) => item.word === activeEmbedding);
+      document.getElementById("selectedEmbeddingWord").textContent = selected.word;
+      const vectorValues = document.getElementById("vectorValues");
+      vectorValues.replaceChildren();
+      selected.vector.forEach((value, index) => {
+        const valueBox = document.createElement("span");
+        valueBox.className = "vector-value";
+        valueBox.textContent = `d${index + 1}  ${value.toFixed(2)}`;
+        vectorValues.append(valueBox);
+      });
+      document.getElementById("embeddingInsight").textContent = selected.kind === "thing"
+        ? `“${selected.word}” is a token with a fixed starting vector. The contextual clues that change its role are handled in the next step.`
+        : `“${selected.word}” is a useful context clue in one of these examples. Nearby points are only an invented 3D projection.`;
+    }
+
+    function selectEmbedding(word) {
+      activeEmbedding = word;
+      renderEmbedding();
+    }
+    document.getElementById("resetEmbeddingButton").addEventListener("click", () => selectEmbedding(getActiveCase().embedding));
+    document.getElementById("mapResetButton").addEventListener("click", () => {
+      mapRotationX = 56;
+      mapRotationZ = -8;
+      mapZoom = 1;
+      updateEmbeddingMapView();
+    });
+    document.getElementById("mapZoomIn").addEventListener("click", () => {
+      mapZoom = Math.min(1.5, mapZoom + 0.1);
+      updateEmbeddingMapView();
+    });
+    document.getElementById("mapZoomOut").addEventListener("click", () => {
+      mapZoom = Math.max(0.75, mapZoom - 0.1);
+      updateEmbeddingMapView();
+    });
+    mapPlane.addEventListener("pointerdown", (event) => {
+      if (event.target.closest(".map-point")) return;
+      mapDragStart = { x: event.clientX, y: event.clientY };
+      mapPlane.classList.add("dragging");
+      mapPlane.setPointerCapture(event.pointerId);
+    });
+    mapPlane.addEventListener("pointermove", (event) => {
+      if (!mapDragStart) return;
+      mapRotationZ += (event.clientX - mapDragStart.x) * 0.45;
+      mapRotationX = Math.max(20, Math.min(80, mapRotationX + (event.clientY - mapDragStart.y) * 0.4));
+      mapDragStart = { x: event.clientX, y: event.clientY };
+      updateEmbeddingMapView();
+    });
+    function stopMapDrag() {
+      mapDragStart = null;
+      mapPlane.classList.remove("dragging");
+    }
+    mapPlane.addEventListener("pointerup", stopMapDrag);
+    mapPlane.addEventListener("pointercancel", stopMapDrag);
+    mapCard.addEventListener("keydown", (event) => {
+      if (!["ArrowDown", "ArrowLeft", "ArrowRight", "ArrowUp"].includes(event.key) || event.target.closest("button")) return;
+      event.preventDefault();
+      if (event.key === "ArrowLeft") mapRotationZ -= 5;
+      if (event.key === "ArrowRight") mapRotationZ += 5;
+      if (event.key === "ArrowUp") mapRotationX = Math.max(20, mapRotationX - 5);
+      if (event.key === "ArrowDown") mapRotationX = Math.min(80, mapRotationX + 5);
+      updateEmbeddingMapView();
+    });
+    updateEmbeddingMapView();
+    renderEmbedding();
+
+    let activeAttentionExample = 0;
+    let selectedAttentionIndex = getActiveCase().queryIndex;
+
+    function renderAttentionExamples() {
+      const exampleButtons = document.getElementById("attentionExamples");
+      exampleButtons.replaceChildren();
+      document.getElementById("attentionTitle").textContent = `What clues shape “${getActiveCase().candidates[0].word}”?`;
+      demoCases.forEach((example, index) => {
+        const button = document.createElement("button");
+        button.className = `attention-example${index === activeAttentionExample ? " active" : ""}`;
+        button.setAttribute("aria-pressed", String(index === activeAttentionExample));
+        const label = document.createElement("strong");
+        label.textContent = example.shortLabel;
+        const sentence = document.createElement("span");
+        sentence.textContent = `“${example.sentence}”`;
+        button.append(label, sentence);
+        button.addEventListener("click", () => {
+          selectDemoCase(index);
+        });
+        exampleButtons.append(button);
+      });
+    }
+
+    function getAttentionWeights() {
+      const sharpness = Number(document.getElementById("attentionSlider").value) / 10;
+      const example = demoCases[activeAttentionExample];
+      const baseWeights = example.tokens.map((_, index) => {
+        if (index > selectedAttentionIndex) return 0;
+        if (selectedAttentionIndex === example.queryIndex) {
+          return example.attentionWeights[index];
+        }
+        const distance = Math.abs(index - selectedAttentionIndex);
+        return distance === 0 ? 1 : distance === 1 ? 0.78 : distance === 2 ? 0.43 : 0.23;
+      });
+      const raised = baseWeights.map((weight) => Math.pow(weight, sharpness));
+      const total = raised.reduce((sum, weight) => sum + weight, 0);
+      return raised.map((weight) => weight / total);
+    }
+
+    function renderAttention() {
+      const visual = document.getElementById("attentionVisual");
+      const wordContainer = document.getElementById("attentionWords");
+      const example = demoCases[activeAttentionExample];
+      const tokens = example.tokens;
+      wordContainer.replaceChildren();
+      tokens.forEach((word, index) => {
+        const button = document.createElement("button");
+        button.className = `attention-word${index === selectedAttentionIndex ? " selected" : ""}${index === example.referenceIndex ? " reference" : ""}${index > selectedAttentionIndex ? " future" : ""}`;
+        button.textContent = word;
+        button.dataset.index = index;
+        button.setAttribute("aria-pressed", String(index === selectedAttentionIndex));
+        button.addEventListener("click", () => {
+          selectedAttentionIndex = index;
+          renderAttention();
+        });
+        wordContainer.append(button);
+      });
+
+      const weights = getAttentionWeights();
+      const svg = document.getElementById("attentionSvg");
+      const visualRect = visual.getBoundingClientRect();
+      const buttons = [...wordContainer.querySelectorAll(".attention-word")];
+      svg.setAttribute("viewBox", `0 0 ${visualRect.width} ${visualRect.height}`);
+      svg.replaceChildren();
+      buttons.forEach((button, index) => {
+        if (index === selectedAttentionIndex) return;
+        const targetRect = button.getBoundingClientRect();
+        const sourceRect = buttons[selectedAttentionIndex].getBoundingClientRect();
+        const startX = sourceRect.left + sourceRect.width / 2 - visualRect.left;
+        const endX = targetRect.left + targetRect.width / 2 - visualRect.left;
+        const startY = sourceRect.top + sourceRect.height / 2 - visualRect.top;
+        const endY = targetRect.top + targetRect.height / 2 - visualRect.top;
+        const controlY = Math.max(12, Math.min(startY, endY) - 44 - weights[index] * 145);
+        const curve = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        curve.setAttribute("d", `M ${startX} ${startY} Q ${(startX + endX) / 2} ${controlY} ${endX} ${endY}`);
+        curve.setAttribute("fill", "none");
+        curve.setAttribute("stroke-width", String(1 + weights[index] * 8));
+        curve.setAttribute("opacity", String(.18 + weights[index] * .95));
+        curve.setAttribute("class", `attention-line${weights[index] < .08 ? " low" : ""}`);
+        svg.append(curve);
+      });
+      document.getElementById("attentionValue").textContent = `${(Number(document.getElementById("attentionSlider").value) / 10).toFixed(1)}×`;
+      const sourceWord = tokens[selectedAttentionIndex].replace(/[.,!?]$/, "");
+      document.getElementById("attentionSource").textContent = sourceWord;
+      const strongestClueIndex = weights.reduce((bestIndex, weight, index) =>
+        index !== selectedAttentionIndex && (bestIndex === selectedAttentionIndex || weight > weights[bestIndex]) ? index : bestIndex, selectedAttentionIndex);
+      const sentence = document.getElementById("attentionSentence");
+      sentence.textContent = selectedAttentionIndex === example.queryIndex
+        ? `At the end of this prompt, “${sourceWord}” gathers an illustrative clue from “${tokens[example.referenceIndex]}”. Tokens after it are masked.`
+        : strongestClueIndex === selectedAttentionIndex
+          ? `“${sourceWord}” is first in the sequence, so it has no earlier tokens to attend to.`
+          : `“${sourceWord}” gathers a strong illustrative clue from “${tokens[strongestClueIndex]}”. Select the highlighted ${example.reference} token to compare.`;
+      const readout = document.getElementById("attentionReadout");
+      readout.replaceChildren();
+      weights.forEach((weight, index) => {
+        const pill = document.createElement("button");
+        pill.type = "button";
+        pill.className = "weight-pill";
+        pill.setAttribute("aria-label", `Select ${tokens[index]}, illustrative weight ${Math.round(weight * 100)} percent`);
+        pill.addEventListener("click", () => {
+          selectedAttentionIndex = index;
+          renderAttention();
+        });
+        const label = document.createElement("span");
+        label.textContent = `${tokens[index]} `;
+        const percentage = document.createElement("b");
+        percentage.textContent = `${Math.round(weight * 100)}%`;
+        pill.append(label, percentage);
+        readout.append(pill);
+      });
+    }
+
+    renderAttentionExamples();
+    document.getElementById("attentionSlider").addEventListener("input", renderAttention);
+    document.getElementById("resetAttentionButton").addEventListener("click", () => {
+      activeAttentionExample = activeCaseIndex;
+      selectedAttentionIndex = getActiveCase().queryIndex;
+      document.getElementById("attentionSlider").value = "10";
+      renderAttentionExamples();
+      renderAttention();
+    });
+    window.addEventListener("resize", renderAttention);
+    renderAttention();
+
+    function buildNetwork() {
+      const svg = document.getElementById("networkSvg");
+      const layers = [3, 5, 5, 3];
+      const xPositions = [90, 260, 440, 610];
+      const nodes = [];
+      const edges = [];
+      layers.forEach((count, layerIndex) => {
+        const gap = 42;
+        const startY = 130 - ((count - 1) * gap) / 2;
+        for (let nodeIndex = 0; nodeIndex < count; nodeIndex += 1) {
+          nodes.push({ x: xPositions[layerIndex], y: startY + nodeIndex * gap, layerIndex, nodeIndex });
+        }
+      });
+      for (let layerIndex = 0; layerIndex < layers.length - 1; layerIndex += 1) {
+        nodes.filter((node) => node.layerIndex === layerIndex).forEach((source) => {
+          nodes.filter((node) => node.layerIndex === layerIndex + 1).forEach((target) => {
+            edges.push({ source, target });
+          });
+        });
+      }
+      svg.replaceChildren();
+      edges.forEach(({ source, target }) => {
+        const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+        line.setAttribute("x1", source.x); line.setAttribute("y1", source.y);
+        line.setAttribute("x2", target.x); line.setAttribute("y2", target.y);
+        line.setAttribute("class", `network-edge layer-${source.layerIndex}`);
+        svg.append(line);
+      });
+      nodes.forEach((node) => {
+        const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+        circle.setAttribute("cx", node.x); circle.setAttribute("cy", node.y);
+        circle.setAttribute("r", "8"); circle.setAttribute("class", `network-node layer-${node.layerIndex}`);
+        svg.append(circle);
+      });
+      ["Token IDs", "Embed + attend", "Feed-forward", "Next-token scores"].forEach((label, index) => {
+        const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
+        text.setAttribute("x", xPositions[index]); text.setAttribute("y", "246");
+        text.setAttribute("class", "layer-label"); text.textContent = label;
+        svg.append(text);
+      });
+    }
+
+    buildNetwork();
+    let networkAnimationTimers = [];
+    document.getElementById("runNetwork").addEventListener("click", () => {
+      networkAnimationTimers.forEach((timer) => window.clearTimeout(timer));
+      networkAnimationTimers = [];
+      const nodes = [...document.querySelectorAll(".network-node")];
+      const edges = [...document.querySelectorAll(".network-edge")];
+      nodes.forEach((node) => node.classList.remove("active"));
+      edges.forEach((edge) => edge.classList.remove("active"));
+      [0, 1, 2, 3].forEach((layer) => {
+        networkAnimationTimers.push(window.setTimeout(() => {
+          nodes.filter((node) => node.classList.contains(`layer-${layer}`)).forEach((node) => node.classList.add("active"));
+          edges.filter((edge) => edge.classList.contains(`layer-${layer}`)).forEach((edge) => edge.classList.add("active"));
+        }, layer * 350));
+      });
+      networkAnimationTimers.push(window.setTimeout(() => {
+        nodes.forEach((node) => node.classList.remove("active"));
+        edges.forEach((edge) => edge.classList.remove("active"));
+      }, 2400));
+    });
+    document.getElementById("resetNetwork").addEventListener("click", () => {
+      networkAnimationTimers.forEach((timer) => window.clearTimeout(timer));
+      networkAnimationTimers = [];
+      document.querySelectorAll(".network-node, .network-edge").forEach((element) => element.classList.remove("active"));
+    });
+
+    function renderProbabilities() {
+      const temperature = Number(document.getElementById("temperatureSlider").value) / 10;
+      const candidates = getActiveCase().candidates;
+      const scaled = candidates.map((candidate) => Math.exp(candidate.score / temperature));
+      const total = scaled.reduce((sum, score) => sum + score, 0);
+      const probabilities = scaled.map((score) => score / total);
+      const probabilityList = document.getElementById("probabilityList");
+      probabilityList.replaceChildren();
+      candidates.forEach((candidate, index) => {
+        const row = document.createElement("button");
+        row.type = "button";
+        row.className = "probability-row";
+        row.setAttribute("aria-label", `Choose ${candidate.word}, illustrative probability ${Math.round(probabilities[index] * 100)} percent`);
+        const word = document.createElement("span");
+        word.className = "probability-word";
+        word.textContent = candidate.word;
+        const track = document.createElement("span");
+        track.className = "probability-track";
+        const fill = document.createElement("span");
+        fill.className = "probability-fill";
+        track.append(fill);
+        const value = document.createElement("span");
+        value.className = "probability-value";
+        row.append(word, track, value);
+        fill.style.width = `${probabilities[index] * 100}%`;
+        value.textContent = `${Math.round(probabilities[index] * 100)}%`;
+        row.addEventListener("click", () => {
+          selectedNextToken = candidate.word;
+          selectedNextProbability = probabilities[index];
+          updatePredictionSelection();
+          resetGeneration();
+        });
+        probabilityList.append(row);
+      });
+      // Use a fixed draw so learners can see temperature change the same sample predictably.
+      const samplePoint = 0.42;
+      let cumulativeProbability = 0;
+      let selectedIndex = probabilities.length - 1;
+      probabilities.some((probability, index) => {
+        cumulativeProbability += probability;
+        if (samplePoint <= cumulativeProbability) {
+          selectedIndex = index;
+          return true;
+        }
+        return false;
+      });
+      selectedNextToken = candidates[selectedIndex].word;
+      selectedNextProbability = probabilities[selectedIndex];
+      document.getElementById("temperatureValue").textContent = temperature.toFixed(1);
+      document.getElementById("temperatureHint").textContent = temperature < .5
+        ? "Very concentrated: the strongest candidate dominates."
+        : temperature > 1.4
+          ? "More spread out: lower-scoring options get a bigger chance."
+          : "A little variety, with a clear favorite.";
+      document.getElementById("candidatePrompt").textContent = getActiveCase().prompt;
+      updatePredictionSelection();
+      resetGeneration();
+    }
+
+    function updatePredictionSelection() {
+      document.getElementById("chosenWord").textContent = `At the demo's fixed sample point, “${selectedNextToken}” is selected (${Math.round(selectedNextProbability * 100)}%). Click a bar to choose a different candidate.`;
+      document.getElementById("generationPrediction").textContent = selectedNextToken;
+      document.getElementById("generationConfidence").style.width = `${selectedNextProbability * 100}%`;
+      document.getElementById("generationProbabilityText").textContent = `${Math.round(selectedNextProbability * 100)}% in this illustrative distribution`;
+      document.querySelectorAll(".probability-row").forEach((row) => {
+        row.classList.toggle("selected", row.querySelector(".probability-word").textContent === selectedNextToken);
+      });
+    }
+
+    function createGenerationTokens() {
+      const reference = getActiveCase().reference;
+      return [` ${selectedNextToken}`, ".", " The", " clue", " points", " back", " to", " the", ` ${reference}`, "."];
+    }
+
+    function renderGeneration() {
+      const output = document.getElementById("generatedOutput");
+      output.replaceChildren();
+      const prompt = document.createElement("span");
+      prompt.className = "generated-prefix";
+      prompt.textContent = getActiveCase().prompt;
+      output.append(prompt);
+      generationTokens.slice(0, generationIndex).forEach((token, index) => {
+        const span = document.createElement("span");
+        span.className = `generated-token${index === generationIndex - 1 ? " latest" : ""}`;
+        span.textContent = token;
+        output.append(span);
+      });
+      if (generationIndex === 0) {
+        const cursor = document.createElement("span");
+        cursor.className = "generated-token latest";
+        cursor.textContent = " ▍";
+        output.append(cursor);
+      }
+      document.getElementById("generatedCount").textContent = `${generationIndex} / ${generationTokens.length}`;
+      document.getElementById("loopStage").textContent = generationIndex === 0
+        ? "Ready to predict"
+        : generationIndex === generationTokens.length
+          ? "Example complete"
+          : `Context grew · ${generationIndex} added`;
+      const timeline = document.getElementById("tokenTimeline");
+      timeline.replaceChildren();
+      generationTokens.forEach((_, index) => {
+        const dot = document.createElement("span");
+        dot.className = `timeline-dot${index < generationIndex ? " done" : ""}${index === generationIndex ? " current" : ""}`;
+        timeline.append(dot);
+      });
+      const nextButton = document.getElementById("nextTokenButton");
+      nextButton.disabled = generationIndex >= generationTokens.length;
+      nextButton.style.opacity = nextButton.disabled ? ".55" : "1";
+      document.getElementById("playGenerationButton").textContent = generationIndex >= generationTokens.length ? "Completed" : "Play all";
+    }
+
+    function resetGeneration() {
+      if (generationTimer) window.clearInterval(generationTimer);
+      generationTimer = null;
+      generationIndex = 0;
+      generationTokens = createGenerationTokens();
+      renderGeneration();
+    }
+
+    function addGenerationToken() {
+      if (generationIndex < generationTokens.length) {
+        generationIndex += 1;
+        renderGeneration();
+      }
+      if (generationIndex >= generationTokens.length && generationTimer) {
+        window.clearInterval(generationTimer);
+        generationTimer = null;
+      }
+    }
+
+    document.getElementById("temperatureSlider").addEventListener("input", renderProbabilities);
+    document.getElementById("resetTemperatureButton").addEventListener("click", () => {
+      document.getElementById("temperatureSlider").value = "7";
+      renderProbabilities();
+    });
+    renderProbabilities();
+
+    document.getElementById("nextTokenButton").addEventListener("click", addGenerationToken);
+    document.getElementById("playGenerationButton").addEventListener("click", () => {
+      if (generationIndex >= generationTokens.length || generationTimer) return;
+      generationTimer = window.setInterval(addGenerationToken, 430);
+    });
+    document.getElementById("resetGenerationButton").addEventListener("click", resetGeneration);
+
+    // Tooltips are opened with a click and close on outside click or Escape.
+    document.querySelectorAll(".tip-trigger").forEach((button) => {
+      button.addEventListener("click", (event) => {
+        event.stopPropagation();
+        const tooltip = button.nextElementSibling;
+        const willOpen = !tooltip.classList.contains("open");
+        document.querySelectorAll(".tooltip.open").forEach((openTooltip) => openTooltip.classList.remove("open"));
+        tooltip.classList.toggle("open", willOpen);
+        button.setAttribute("aria-expanded", String(willOpen));
+      });
+    });
+    document.addEventListener("click", (event) => {
+      if (!event.target.closest(".tip-wrap")) {
+        document.querySelectorAll(".tooltip.open").forEach((tooltip) => tooltip.classList.remove("open"));
+        document.querySelectorAll(".tip-trigger").forEach((button) => button.setAttribute("aria-expanded", "false"));
+      }
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        document.querySelectorAll(".tooltip.open").forEach((tooltip) => tooltip.classList.remove("open"));
+        document.querySelectorAll(".tip-trigger").forEach((button) => button.setAttribute("aria-expanded", "false"));
+      }
+    });
+
+    const journeySections = [...document.querySelectorAll(".section[data-step]")];
+    const progressTitles = ["Tokenizer", "Embeddings", "Attention", "Neural network", "Next-token prediction", "Generation", "Complete pipeline"];
+    const progressObserver = new IntersectionObserver((entries) => {
+      const visibleSections = entries.filter((entry) => entry.isIntersecting).sort((a, b) => b.intersectionRatio - a.intersectionRatio);
+      if (!visibleSections.length) return;
+      const activeIndex = journeySections.indexOf(visibleSections[0].target);
+      const progress = Math.round(((activeIndex + 1) / journeySections.length) * 100);
+      document.getElementById("progressFill").style.width = `${progress}%`;
+      document.getElementById("progressPercent").textContent = `${progress}%`;
+      document.getElementById("progressLabel").textContent = progressTitles[activeIndex];
+    }, { rootMargin: "-25% 0px -55% 0px", threshold: [0, .1, .3] });
+    journeySections.forEach((section) => progressObserver.observe(section));
+
+    // Falling autumn leaves & tiny orchard apples in the side margins
+    (function initOrchardLeaves() {
+      const canvas = document.getElementById("orchardCanvas");
+      if (!canvas || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      const ctx = canvas.getContext("2d");
+      let w = 0, h = 0;
+      const colors = ["#e5484d", "#c93b3b", "#d96b27", "#e59a28", "#b83237", "#7ec22e"];
+
+      function resize() {
+        w = canvas.width = window.innerWidth;
+        h = canvas.height = window.innerHeight;
+      }
+      resize();
+      window.addEventListener("resize", resize);
+
+      function spawnLeaf(randomY = false) {
+        const margin = Math.max(80, (w - 1140) / 2);
+        const onLeft = Math.random() < 0.5;
+        const x = onLeft ? Math.random() * margin : w - Math.random() * margin;
+        return {
+          x,
+          y: randomY ? Math.random() * h : -20 - Math.random() * 60,
+          size: 6 + Math.random() * 7,
+          vy: 0.45 + Math.random() * 0.75,
+          swayAmp: 0.35 + Math.random() * 0.6,
+          swayFreq: 0.015 + Math.random() * 0.02,
+          rot: Math.random() * Math.PI * 2,
+          vRot: (Math.random() - 0.5) * 0.03,
+          color: colors[Math.floor(Math.random() * colors.length)],
+          isApple: Math.random() < 0.14,
+          t: Math.random() * 100
+        };
+      }
+
+      const leaves = Array.from({ length: 28 }, () => spawnLeaf(true));
+
+      function tick() {
+        ctx.clearRect(0, 0, w, h);
+        const margin = (w - 1140) / 2;
+        if (margin > 45) {
+          for (let i = 0; i < leaves.length; i++) {
+            const lf = leaves[i];
+            lf.t += 1;
+            lf.y += lf.vy;
+            lf.x += Math.sin(lf.t * lf.swayFreq) * lf.swayAmp;
+            lf.rot += lf.vRot;
+
+            if (lf.y > h + 24) leaves[i] = spawnLeaf(false);
+
+            ctx.save();
+            ctx.translate(lf.x, lf.y);
+            ctx.rotate(lf.rot);
+            ctx.globalAlpha = 0.78;
+            ctx.fillStyle = lf.color;
+            if (lf.isApple) {
+              ctx.beginPath();
+              ctx.arc(0, 0, lf.size * 0.62, 0, Math.PI * 2);
+              ctx.fill();
+            } else {
+              ctx.beginPath();
+              ctx.ellipse(0, 0, lf.size, lf.size * 0.48, 0, 0, Math.PI * 2);
+              ctx.fill();
+            }
+            ctx.restore();
+          }
+        }
+        requestAnimationFrame(tick);
+      }
+      requestAnimationFrame(tick);
+    })();
+  </script>
+</body>
+</html>
